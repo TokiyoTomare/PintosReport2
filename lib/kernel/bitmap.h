@@ -39,7 +39,8 @@ size_t bitmap_scan_and_flip (struct bitmap *, size_t start, size_t cnt, bool);
 
 //Next Fit 함수 선언하기
 size_t bitmap_scan_next_fit_and_flip (struct bitmap *, size_t *, size_t, bool);
-
+//Best Fit 함수 선언하기
+size_t bitmap_scan_best_fit_and_flip (struct bitmap *, size_t, bool);
 
 /* File input and output. */
 #ifdef FILESYS
