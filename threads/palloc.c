@@ -213,9 +213,14 @@ palloc_get_multiple (enum palloc_flags flags, size_t page_cnt)
             page_idx = bitmap_scan_next_fit_and_flip (pool->used_map, &next_fit_last_idx, page_cnt, false);
             break;
 
-      case PAL_BEST_FIT:
+        case PAL_BEST_FIT:
           page_idx = bitmap_scan_best_fit_and_flip (pool->used_map, page_cnt, false);
           break;
+        
+        case PAL_BUDDY:
+          page_idx = buddy_alloc(pool, page_cnt);
+          break;
+      
 
         default:
             //  Best Fit 등.. 좀 있다 구현할 것들
@@ -312,6 +317,7 @@ palloc_free_page (void *page)
 static void
 init_pool (struct pool *p, void *base, size_t page_cnt, const char *name)
 {
+    size_t allocated_pages = 0;
     /* We'll put the pool's used_map at its base.
      Calculate the space needed for the bitmap
      and subtract it from the pool's size. */
