@@ -104,6 +104,10 @@ palloc_get_multiple (enum palloc_flags flags, size_t page_cnt)
             page_idx = bitmap_scan_next_fit_and_flip (pool->used_map, &next_fit_last_idx, page_cnt, false);
             break;
 
+      case PAL_BEST_FIT:
+          page_idx = bitmap_scan_best_fit_and_flip (pool->used_map, page_cnt, false);
+          break;
+
         default:
             //  Best Fit 등.. 좀 있다 구현할 것들
             page_idx = bitmap_scan_and_flip (pool->used_map, 0, page_cnt, false);
