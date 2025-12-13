@@ -369,3 +369,43 @@ bitmap_dump (const struct bitmap *b)
 {
     hex_dump (0, b->bits, byte_cnt (b->bit_cnt), false);
 }
+
+
+
+//start_idx부터 시작해 순환하며 연속된 빈 공간을 찾고, 
+//  찾으면 비트를 뒤집은후에 다음 탐색 위치를 업데이트하는 식으로 작동된다. 
+size_t
+bitmap_scan_next_fit_and_flip (struct bitmap *b, size_t *start_idx, size_t cnt, bool value){
+    size_t idx;
+    
+    ASSERT (b != NULL);
+    ASSERT (start_idx != NULL);
+    ASSERT (cnt > 0);
+
+    //먼저: *start_idx부터 비트맵 끝까지 탐색한다.
+    idx = bitmap_scan (b, *start_idx, cnt, value);
+    
+    //2: 끝까지 없으면 처음(0)부터 처음 지점 직전까지 다시 탐색
+    if (idx == BITMAP_ERROR) {
+        idx = bitmap_scan (b, 0, *start_idx, value);
+    }
+    
+    // 할당 성공을 하면
+    if (idx != BITMAP_ERROR) {
+        // 찾은 위치부터 cnt만큼 비트를 1(사용 중)로 바꿈
+        bitmap_set_multiple (b, idx, cnt, !value);
+        
+        // 기억 할 지점을 갱신한다.
+        *start_idx = (idx + cnt) % bitmap_size(b);
+    }
+    
+    return idx;
+}
+
+
+
+
+
+
+
+
