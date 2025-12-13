@@ -42,6 +42,20 @@ static bool page_from_pool (const struct pool *, void *page);
 
 /* Initializes the page allocator.  At most USER_PAGE_LIMIT
    pages are put into the user pool. */
+
+//이 변수의 값이 PAL_NEXT_FIT이 되면 Next fit으로 모드를 바꾼다.
+static enum palloc_mode palloc_mode = PAL_FIRST_FIT;
+
+//마지막 탐색 지점을 저장하는 변수
+static size_t next_fit_last_idx = 0; //next Fit 상태 변수
+void
+palloc_set_mode (enum palloc_mode mode)
+{
+  palloc_mode = mode;
+}
+
+
+
 void
 palloc_init (size_t user_page_limit)
 {
