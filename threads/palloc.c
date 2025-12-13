@@ -221,15 +221,16 @@ palloc_get_multiple (enum palloc_flags flags, size_t page_cnt)
         
         case PAL_BUDDY:
           page_idx = buddy_alloc(pool, page_cnt);
+           if (page_idx != BITMAP_ERROR) {
+              bitmap_set_multiple (pool->used_map, page_idx, page_cnt, true);
+             }
           break;
       
 
         default:
             //  Best Fit 등.. 좀 있다 구현할 것들
             page_idx = bitmap_scan_and_flip (pool->used_map, 0, page_cnt, false);
-            if (page_idx != BITMAP_ERROR) {
-              bitmap_set_multiple (pool->used_map, page_idx, page_cnt, true);
-             }
+            
             break;
     }
 
