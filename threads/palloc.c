@@ -133,6 +133,8 @@ buddy_alloc (struct pool *p, size_t page_cnt)
 static void
 buddy_free (struct pool *p, size_t page_idx, size_t page_cnt)
 {
+     bitmap_set_multiple (p->used_map, page_idx, page_cnt, false);
+   //==========================================================
     int order = page_cnt_to_order (page_cnt);
     size_t current_idx = page_idx;
 
@@ -166,7 +168,7 @@ buddy_free (struct pool *p, size_t page_idx, size_t page_cnt)
     }
 
     // 최종적으로  나온 결과를 리스트에 넣는다.
-    struct list_elem *final_block = (struct list_elem *)(p->base + current_idx * PGSIZE);
+      struct list_elem *final_block = (struct list_elem *)(p->base + current_idx * PGSIZE);
     list_push_back (&p->free_list[order], final_block);
 }
 
@@ -225,6 +227,9 @@ palloc_get_multiple (enum palloc_flags flags, size_t page_cnt)
         default:
             //  Best Fit 등.. 좀 있다 구현할 것들
             page_idx = bitmap_scan_and_flip (pool->used_map, 0, page_cnt, false);
+            if (page_idx != BITMAP_ERROR) {
+              bitmap_set_multiple (pool->used_map, page_idx, page_cnt, true);
+             }
             break;
     }
 
