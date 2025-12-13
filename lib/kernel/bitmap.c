@@ -371,7 +371,7 @@ bitmap_dump (const struct bitmap *b)
 }
 
 
-
+//==================================================================================================
 //start_idx부터 시작해 순환하며 연속된 빈 공간을 찾고, 
 //  찾으면 비트를 뒤집은후에 다음 탐색 위치를 업데이트하는 식으로 작동된다. 
 size_t
@@ -401,9 +401,57 @@ bitmap_scan_next_fit_and_flip (struct bitmap *b, size_t *start_idx, size_t cnt, 
     
     return idx;
 }
+//==================================================================================================
 
+//Best-Fit
+//==================================================================================================
+size_t
+bitmap_scan_best_fit_and_flip (struct bitmap *b, size_t cnt, bool value){
+    ASSERT (b != NULL);
+    ASSERT (cnt > 0);
 
+    size_t best_idx = BITMAP_ERROR;
+    size_t best_len = SIZE_MAX; // 찾은 빈 공간 중에 가방 작은 길이를 저장해주는 변수이다. 
+   //최대로 초기화한다.
+   
+    size_t current_idx = 0;
+    size_t total_bits = bitmap_size (b);
 
+    // 비트맵 전체를 확인하면서 연속된 빈 공간을 모두 찾는다.
+    while (current_idx < total_bits) 
+    {
+        // 현재 위치부터 value의 시작점을 찾음
+        size_t start = bitmap_scan (b, current_idx, 1, value);
+        if (start == BITMAP_ERROR) break; // 더 이상 빈칸이 없으면 종료한다.
+
+        // 그 빈칸 블록이 얼마나 긴지 계산한다.
+        size_t len = 0;
+        while (start + len < total_bits && bitmap_test(b, start + len) == value) {
+            len++;
+        }
+
+        // 계산한 블록이 필요한 크기(cnt)인지 확인한다.(작으면 x)
+        if (len >= cnt) {
+            // 그중에서도 가장 작은 블록을 찾아야 함
+            if (len < best_len) {
+                best_len = len;
+                best_idx = start;
+            }
+            // 만약 딱 맞는 len == cnt 를 찾았다면 바로 선택한다.
+            if (len == cnt) break;
+        }
+
+        // 다음 빈칸 블록을 찾기 위해 인덱스를 이동한ㄴ다.
+        current_idx = start + len;
+    }
+
+    // 최적의 위치를 찾았다면 flip 
+    if (best_idx != BITMAP_ERROR) {
+        bitmap_set_multiple (b, best_idx, cnt, !value);
+    }
+
+    return best_idx;
+}
 
 
 
