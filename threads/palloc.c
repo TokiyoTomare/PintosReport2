@@ -31,6 +31,11 @@ struct pool
     struct lock lock;        /* Mutual exclusion. */
     struct bitmap *used_map; /* Bitmap of free pages. */
     uint8_t *base;           /* Base of pool. */
+
+    struct list free_list[MAX_ORDER]; // 이 부분 추가함
+
+
+
 };
 
 /* Two pools: one for kernel data, one for user pages. */
@@ -74,6 +79,110 @@ palloc_init (size_t user_page_limit)
     init_pool (&user_pool, free_start + kernel_pages * PGSIZE,
                user_pages, "user pool");
 }
+
+
+//================================================================
+//
+static int
+page_cnt_to_order (size_t page_cnt)
+{
+    int order = 0;//2의 0승을 확인해본다.
+    while ((size_t)(1 << order) < page_cnt)
+        order++;//다음 승수를 찾는다.
+    return order;//충분한 크기가 되면 반환한다.
+}
+
+// Buddy System 할당 부분
+static size_t
+buddy_alloc (struct pool *p, size_t page_cnt)
+{
+    int target_order = page_cnt_to_order (page_cnt);
+    if (target_order >= MAX_ORDER) return BITMAP_ERROR;
+
+    // target_order부터 위로 올라가며 빈 블록이 있는 리스트를 찾는다.
+    int current_order = target_order;
+    while (current_order < MAX_ORDER && list_empty (&p->free_list[current_order])) {
+        current_order++; //2,4,8,16....
+    }
+
+    //다 뒤졌는데 빈 블록이 없으면 에러를 반환한다.
+    if (current_order == MAX_ORDER) return BITMAP_ERROR;
+
+    // 블록을 하나 꺼낸다.
+    struct list_elem *e = list_pop_front (&p->free_list[current_order]);
+    
+    // 꺼낸 블록이 target_order보다 크다면 Spilt 을 해야한다.
+    while (current_order > target_order) {
+        current_order--;
+        // 반으로 쪼갰을 때 뒷부분의 주소를 계산한다..
+        void *buddy = (void *)e + (1 << current_order) * PGSIZE;
+        // 뒷부분은 해당 크기의 리스트에 넣어 보관한다.
+        list_push_back (&p->free_list[current_order], (struct list_elem *)buddy);
+        // 한번으로 되지 않을 수도 있다.
+        //더 작은 크기로 쪼개기 위해 루프를 돈다.
+    }
+
+    // 최종적으로 계산된 주소를 반환한다.
+    return ((uint8_t *)e - p->base) / PGSIZE;
+}
+
+//====================================================================================
+
+
+//해제하고 병합하는 코드
+static void
+buddy_free (struct pool *p, size_t page_idx, size_t page_cnt)
+{
+    int order = page_cnt_to_order (page_cnt);
+    size_t current_idx = page_idx;
+
+    // 최고 차수(MAX_ORDER - 1)에 도달할 때까지 계속 합치기를 시도한다.
+    while (order < MAX_ORDER - 1) {
+        // 합칠 인덱스 계산
+        size_t buddy_idx = current_idx ^ (1 << order);
+        
+        // 버디가 비어있는 상태인지 확인한다.
+        struct list_elem *e;
+        bool buddy_found = false;
+
+        for (e = list_begin (&p->free_list[order]); e != list_end (&p->free_list[order]);
+             e = list_next (e)) {
+            // 주소를 인덱스로 변환해서 비교한다.
+            size_t temp_idx = ((uint8_t *)e - p->base) / PGSIZE;
+            if (temp_idx == buddy_idx) {
+                buddy_found = true;
+                break;
+            }
+        }
+
+        // 버디가 사용 중이라면 합칠 수 없으므로 멈춘다.
+        if (!buddy_found) break;
+
+        // 비어있다면, 리스트에서 버디를 꺼내고 병합한다.
+        list_remove (e);
+        // 합쳐진 블록의 시작 번호는 둘 중 작은 번호가 된다.
+        current_idx = current_idx < buddy_idx ? current_idx : buddy_idx;
+        order++; // 크기가 커졌으므로 다음 차수로 가서 또 합칠 게 있는지 확인한다..
+    }
+
+    // 최종적으로  나온 결과를 리스트에 넣는다.
+    struct list_elem *final_block = (struct list_elem *)(p->base + current_idx * PGSIZE);
+    list_push_back (&p->free_list[order], final_block);
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /* Obtains and returns a group of PAGE_CNT contiguous free pages.
    If PAL_USER is set, the pages are obtained from the user pool,
@@ -174,9 +283,21 @@ palloc_free_multiple (void *pages, size_t page_cnt)
 #ifndef NDEBUG
     memset (pages, 0xcc, PGSIZE * page_cnt);
 #endif
+   lock_acquire (&pool->lock); // 여러 스레드가 동시에 리스트를 수정하지 못하게 락을 잡는다.
 
-    ASSERT (bitmap_all (pool->used_map, page_idx, page_cnt));
-    bitmap_set_multiple (pool->used_map, page_idx, page_cnt, false);
+   if (palloc_mode == PAL_BUDDY) {
+        // 머지 함수 호
+        buddy_free (pool, page_idx, page_cnt);
+    }else {
+        // 그게 아니면 기존 다른 모드들..First, Next, Best Fit
+        // 이동시켰다
+        ASSERT (bitmap_all (pool->used_map, page_idx, page_cnt));
+        bitmap_set_multiple (pool->used_map, page_idx, page_cnt, false);
+    }
+    //ASSERT (bitmap_all (pool->used_map, page_idx, page_cnt));
+    //bitmap_set_multiple (pool->used_map, page_idx, page_cnt, false);
+
+   lock_release (&pool->lock); // 락 해제
 }
 
 /* Frees the page at PAGE. */
@@ -205,6 +326,38 @@ init_pool (struct pool *p, void *base, size_t page_cnt, const char *name)
     lock_init (&p->lock);
     p->used_map = bitmap_create_in_buf (page_cnt, base, bm_pages * PGSIZE);
     p->base = base + bm_pages * PGSIZE;
+
+   //====================================================================
+   // 리스트 초기화
+   for (int i = 0; i < MAX_ORDER; i++) {
+        list_init (&p->free_list[i]);
+    }
+   while (allocated_pages < page_cnt) {
+        int order = 0;
+        // 남은 페이지 내에서 넣을 수 있는 가장 큰 2^order를 찾는다.
+        while (order < MAX_ORDER - 1) {
+            size_t block_size = 1 << (order + 1);
+            if (block_size > (page_cnt - allocated_pages)) break;
+            
+            // 주소 정렬 확인 (주소 % 블록크기 == 0)
+            // 현재 보고 잇는 메모리의 실제 주소를 계산한다(adress)
+            uintptr_t address = (uintptr_t)(p->base + allocated_pages * PGSIZE);
+           
+           //블록의 전체 크기를 계산한다. 
+           //예) order가 2라면 block_size는 4가 되며, 4*4096(PGSIZE) 바이트가 된다.
+           //주소가 블록 크기로 나누어 떨어지는지 확인한다.
+            if (address % (block_size * PGSIZE) != 0) break;
+           //size_t block_bytes = block_size * PGSIZE;
+            
+            order++;
+        }
+        // 찾은 것을 리스트에 삽입한다.
+        struct list_elem *e = (struct list_elem *)(p->base + allocated_pages * PGSIZE);
+        list_push_back (&p->free_list[order], e);
+        allocated_pages += (1 << order);
+    }
+    //====================================================================
+   
 }
 
 /* Returns true if PAGE was allocated from POOL,
