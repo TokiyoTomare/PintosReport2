@@ -92,7 +92,27 @@ palloc_get_multiple (enum palloc_flags flags, size_t page_cnt)
         return NULL;
 
     lock_acquire (&pool->lock);
-    page_idx = bitmap_scan_and_flip (pool->used_map, 0, page_cnt, false);
+
+   switch (palloc_mode) {
+        case PAL_FIRST_FIT:
+            // 원래 핀토스 방식: First Fit
+            page_idx = bitmap_scan_and_flip (pool->used_map, 0, page_cnt, false);
+            break;
+
+        case PAL_NEXT_FIT:
+            // Next Fit(저장해둔 next_fit_last_idx부터 탐색)
+            page_idx = bitmap_scan_next_fit_and_flip (pool->used_map, &next_fit_last_idx, page_cnt, false);
+            break;
+
+        default:
+            //  Best Fit 등.. 좀 있다 구현할 것들
+            page_idx = bitmap_scan_and_flip (pool->used_map, 0, page_cnt, false);
+            break;
+    }
+
+    //page_idx = bitmap_scan_and_flip (pool->used_map, 0, page_cnt, false);//기존에 있던 코드
+
+   
     lock_release (&pool->lock);
 
     if (page_idx != BITMAP_ERROR)
